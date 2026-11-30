@@ -345,7 +345,7 @@ def run_pipeline(channel: str):
     upload_videos_from_markdown(
         video_dir=f"{output_base}/Final",
         metadata_md_path=f"{output_base}/Final/combined_output.md",
-        state_json=f"{output_base}/db/yt_upload/last_state.json",
+        state_json=state_json_path,
         creds_provider=provider,
         channel_label=f"{channel}Channel",
     )
