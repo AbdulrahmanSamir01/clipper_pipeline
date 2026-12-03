@@ -1,35 +1,68 @@
 import os
+import re
+
 
 class VideoEffectsProcessor:
-    def __init__(self, config):
+    def __init__(self, config, md_dir=None):
         self.config = config
-        # الاعتماد على القيم المرنة أو الافتراضية الذكية مع عدم الإجبار بقيم صلبة غير مرنة
+        self.md_dir = md_dir
         self.target_width = self.config.get("target_width", None)
         self.target_height = self.config.get("target_height", None)
-        
-        # التأثيرات: إذا كانت القيمة 0، يعني إيقاف التأثير
-        self.contrast_val = self.config.get("contrast", 1.0)
-        self.saturation_val = self.config.get("saturation", 1.0)
-        self.brightness_val = self.config.get("brightness", 0.0)
 
-    def apply_video_filters(self, video_files, input_width=1080, input_height=1920):
-        """تجهيز أوامر الإدخال وتطبيق فلاتر التحجيم الديناميكي وإيقاف التأثيرات عند الصفر"""
-        # إذا لم يتم تحديد الأبعاد في الإعدادات، نأخذ أبعاد أول فيديو أو القيم الافتراضية المتناسقة
+    @staticmethod
+    def _parse_effect_value(value):
+        if value is None:
+            return None
+        if isinstance(value, str) and value.strip().lower() in ("none", "null", ""):
+            return None
+        return value
+
+    def _extract_md_tag(self, folder_name, tag_name):
+        if not self.md_dir or not folder_name:
+            return None
+        md_path = os.path.join(self.md_dir, f"{folder_name}.md")
+        if not os.path.exists(md_path):
+            return None
+        try:
+            with open(md_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            match = re.search(
+                rf"\[{tag_name}\]\s*(.*?)\s*\[/{tag_name}\]",
+                content,
+                re.IGNORECASE | re.DOTALL,
+            )
+            if match:
+                return match.group(1).strip()
+        except Exception as e:
+            print(f"[-] خطأ أثناء قراءة الوسم [{tag_name}] من ملف الـ MD: {e}")
+        return None
+
+    def _get_effect_for_folder(self, folder_name, tag_name):
+        md_val = self._extract_md_tag(folder_name, tag_name)
+        if md_val is not None:
+            return self._parse_effect_value(md_val)
+        return self._parse_effect_value(self.config.get(tag_name, None))
+
+    def apply_video_filters(self, video_files, input_width=1080, input_height=1920, folder_name=None):
+        """تجهيز أوامر الإدخال وتطبيق الفلاتر من ملف الـ MD أو config.json"""
         w = self.target_width if self.target_width else input_width
         h = self.target_height if self.target_height else input_height
 
+        contrast_val = self._get_effect_for_folder(folder_name, "contrast")
+        saturation_val = self._get_effect_for_folder(folder_name, "saturation")
+        brightness_val = self._get_effect_for_folder(folder_name, "brightness")
+
         inputs_cmd = []
         filter_parts = []
-        
-        # بناء سلسلة فلاتر الألوان (eq) ديناميكياً بناءً على ما إذا كانت مفعلة أم لا
+
         eq_params = []
-        if self.contrast_val != 0:
-            eq_params.append(f"contrast={self.contrast_val}")
-        if self.saturation_val != 0:
-            eq_params.append(f"saturation={self.saturation_val}")
-        if self.brightness_val != 0:
-            eq_params.append(f"brightness={self.brightness_val}")
-            
+        if contrast_val is not None:
+            eq_params.append(f"contrast={contrast_val}")
+        if saturation_val is not None:
+            eq_params.append(f"saturation={saturation_val}")
+        if brightness_val is not None:
+            eq_params.append(f"brightness={brightness_val}")
+
         eq_filter = f"eq={':'.join(eq_params)}," if eq_params else ""
 
         for idx, vfile in enumerate(video_files):

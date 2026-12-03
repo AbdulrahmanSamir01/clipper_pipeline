@@ -207,6 +207,7 @@ def run_pipeline(channel: str):
         skip_existing=True,
         chunk_size=5,
         generate_txt=False,
+        segment_minutes=10  # كل مرحلة 10 دقائق (~4.8 MB)
     )
 
     run_conversion(src_dir=f"{output_base}/downloader")

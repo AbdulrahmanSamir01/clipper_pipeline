@@ -8,6 +8,7 @@ def main():
         "ar/al_qesa",
         "ar/abdo_ai",
         "ar/abdo_economy",
+        "ar/abdo_kora"
         ]
 
     # دعم اختيار قناة واحدة عبر ترويسة الأوامر (Command Line Argument)

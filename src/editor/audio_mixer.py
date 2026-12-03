@@ -1,8 +1,10 @@
-import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
+
+
+AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 
 
 def extract_audio_tags(md_file_path):
@@ -13,8 +15,9 @@ def extract_audio_tags(md_file_path):
   try:
     with open(md_file_path, "r", encoding="utf-8") as f:
       content = f.read()
-      # استخدام التعبير الجيني (Regex) ليكون أكثر مرونة مع المسافات والأسطر الجديدة
-      match = re.search(r"\[audio\]\s*(.*?)\s*\[/audio\]", content, re.IGNORECASE | re.DOTALL)
+      match = re.search(
+          r"\[audio\]\s*(.*?)\s*\[/audio\]", content, re.IGNORECASE | re.DOTALL
+      )
       if match:
         tag_value = match.group(1).strip()
         if tag_value:
@@ -24,14 +27,29 @@ def extract_audio_tags(md_file_path):
   return None
 
 
-def process_audio_library(md_dir, folders_dir, effects_dir):
-  """Main function to process audio files, mix background effects with improved logging and error handling."""
+def is_already_processed(trash_path: Path, stem_name: str) -> bool:
+  """Checks if an audio file with the same base name (any extension)
 
+  was already moved to .trash to prevent double-mixing when output is .wav.
+  """
+  if not trash_path.exists():
+    return False
+  for f in trash_path.iterdir():
+    if f.is_file() and f.stem == stem_name and f.suffix.lower() in AUDIO_EXTENSIONS:
+      return True
+  return False
+
+
+def process_audio_library(md_dir, folders_dir, effects_dir):
+  """Main function to process audio files and mix background effects,
+
+  always saving the resulting mixed audio as a .wav file.
+  """
   md_path = Path(md_dir)
   folders_path = Path(folders_dir)
   effects_path = Path(effects_dir)
 
-  print(f"\n[*] Starting audio mixing pipeline...")
+  print("\n[*] Starting audio mixing pipeline...")
   print(f"    - Markdown Directory: {md_path.resolve()}")
   print(f"    - Target Folders Dir: {folders_path.resolve()}")
   print(f"    - Effects Directory:  {effects_path.resolve()}")
@@ -51,10 +69,9 @@ def process_audio_library(md_dir, folders_dir, effects_dir):
   md_files = list(md_path.glob("*.md"))
   print(f"[*] Found {len(md_files)} markdown files to process.\n")
 
-  # Iterate through all .md files
   for md_file in md_files:
     base_name = md_file.stem
-    print(f"----------------------------------------")
+    print("----------------------------------------")
     print(f"[PROCESSING] Markdown File: {md_file.name} (Base: {base_name})")
 
     # 1. Extract audio effect name from [audio] tag
@@ -62,7 +79,7 @@ def process_audio_library(md_dir, folders_dir, effects_dir):
     if not audio_filename:
       print(f"[-] [SKIP] No valid [audio] tag found in: {md_file.name}")
       continue
-    
+
     print(f"[+] [FOUND] Audio tag value: '{audio_filename}'")
 
     # 2. Locate target folder with matching name
@@ -73,10 +90,13 @@ def process_audio_library(md_dir, folders_dir, effects_dir):
 
     print(f"[+] [FOUND] Target folder: {target_folder}")
 
-    # Find AUDIO files inside the target folder
-    audio_extensions = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"]
+    # Find AUDIO files inside the target folder (ignore leftover temp_ files)
     audio_files = [
-        f for f in target_folder.glob("*.*") if f.suffix.lower() in audio_extensions
+        f
+        for f in target_folder.iterdir()
+        if f.is_file()
+        and f.suffix.lower() in AUDIO_EXTENSIONS
+        and not f.name.startswith("temp_")
     ]
 
     if not audio_files:
@@ -86,49 +106,54 @@ def process_audio_library(md_dir, folders_dir, effects_dir):
     original_file = audio_files[0]
     print(f"[+] [FOUND] Original audio file to process: {original_file.name}")
 
-    # Check if the file was already processed (exists in .trash folder)
+    # Check if the file was already processed (matching stem in .trash)
     trash_path = target_folder / ".trash"
-    trash_destination = trash_path / original_file.name
-    if trash_destination.exists():
-      print(f"[*] [SKIP] File '{original_file.name}' is already processed (found in .trash).")
+    if is_already_processed(trash_path, original_file.stem):
+      print(
+          f"[*] [SKIP] File '{original_file.name}' is already processed "
+          "(matching original found in .trash)."
+      )
       continue
 
     # 3. Search for the background audio effect in the effects directory
     nasheed_file = None
-    
-    # البحث بالاسم المباشر مع الامتدادات المختلفة
-    for ext in [".mp3", ".wav", ".m4a", ".aac", ".ogg"]:
+
+    for ext in AUDIO_EXTENSIONS:
       potential_path = effects_path / f"{audio_filename}{ext}"
       if potential_path.exists():
         nasheed_file = potential_path
         break
 
-    # البحث الجزئي إذا لم يتم العثور بالاسم المطابق تماماً
     if not nasheed_file:
       for f in effects_path.iterdir():
-        if audio_filename.lower() in f.name.lower():
+        if (
+            f.is_file()
+            and f.suffix.lower() in AUDIO_EXTENSIONS
+            and audio_filename.lower() in f.name.lower()
+        ):
           nasheed_file = f
           break
 
     if not nasheed_file:
       print(
-          f"[-] [ERROR] Audio effect matching '{audio_filename}' not found in effects"
-          f" directory: {effects_path}"
+          f"[-] [ERROR] Audio effect matching '{audio_filename}' not found in "
+          f"effects directory: {effects_path}"
       )
       continue
 
     print(f"[+] [FOUND] Background effect file: {nasheed_file.name}")
 
-    temp_output_file = target_folder / f"temp_{original_file.name}"
-    final_output_file = target_folder / original_file.name
+    # Always output as .wav to match pcm_s16le codec
+    temp_output_file = target_folder / f"temp_{original_file.stem}.wav"
+    final_output_file = target_folder / f"{original_file.stem}.wav"
 
-    # 4. Construct FFmpeg command (مع إضافة تكرار للمؤثر الصوتي حتى نهاية الملف الأصلي)
+    # 4. Construct FFmpeg command
     command = [
         "ffmpeg",
         "-i",
         str(original_file),
         "-stream_loop",
-        "-1",  # تكرار ملف المؤثر الصوتي بلا حدود حتى ينتهي الملف الأصلي
+        "-1",
         "-i",
         str(nasheed_file),
         "-filter_complex",
@@ -145,8 +170,7 @@ def process_audio_library(md_dir, folders_dir, effects_dir):
         "-y",
     ]
 
-
-    print("[EXEC] Mixing and re-encoding audio files via FFmpeg...")
+    print("[EXEC] Mixing and encoding audio to WAV via FFmpeg...")
     try:
       result = subprocess.run(
           command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -159,15 +183,16 @@ def process_audio_library(md_dir, folders_dir, effects_dir):
           temp_output_file.unlink()
         continue
 
-      # 5. Create hidden .trash folder and move original
+      # 5. Move original file to .trash and finalize .wav output
       trash_path.mkdir(parents=True, exist_ok=True)
+      trash_destination = trash_path / original_file.name
       if trash_destination.exists():
         trash_destination.unlink()
 
       shutil.move(str(original_file), str(trash_destination))
-      temp_output_file.rename(final_output_file)
+      temp_output_file.replace(final_output_file)
 
-      print(f"[SUCCESS] Updated audio saved in place: {final_output_file.name}")
+      print(f"[SUCCESS] Mixed WAV audio saved: {final_output_file.name}")
       print(f"[MOVED] Original file moved to: {trash_destination}")
 
     except Exception as e:

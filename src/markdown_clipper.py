@@ -11,6 +11,27 @@ def time_to_seconds(time_str):
     seconds = float(parts[2])
     return hours * 3600 + minutes * 60 + seconds
 
+def is_media_valid(file_path):
+    """التحقق من أن ملف الفيديو/الصوت سليم تماماً وليس تالفاً (يحتوي على moov atom)"""
+    if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:
+        return False
+    
+    cmd = [
+        'ffprobe', '-v', 'error',
+        '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        file_path
+    ]
+    try:
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        # إذا نجح الفحص وأرجع مدة زمنية أكبر من صفر، فالملف سليم
+        if result.returncode == 0 and result.stdout.strip():
+            duration = float(result.stdout.strip())
+            return duration > 0
+        return False
+    except Exception:
+        return False
+
 def cut_media_segment(input_media, start_time_str, end_time_str, output_path, padding_start=0, padding_end=0, reencode=True):
     """Cut a specific media segment using FFmpeg with frame accuracy, padding support, and optional re-encoding"""
     start_sec = time_to_seconds(start_time_str) - padding_start
@@ -24,7 +45,6 @@ def cut_media_segment(input_media, start_time_str, end_time_str, output_path, pa
         print(f"[!] Warning: Invalid duration for segment {start_time_str} to {end_time_str}. Skipping...")
         return False
 
-    # بناء أمر FFmpeg بناءً على حالة إعادة الترميز
     if reencode:
         cmd = [
             'ffmpeg', '-y',
@@ -32,16 +52,17 @@ def cut_media_segment(input_media, start_time_str, end_time_str, output_path, pa
             '-i', input_media,
             '-to', str(duration),
             '-c:v', 'libx264', '-c:a', 'aac',
+            '-movflags', '+faststart',  # يضمن كتابة بيانات الفيديو بشكل سليم
             output_path
         ]
     else:
-        # النسخ السريع بدون إعادة ترميز (قد لا يكون دقيقاً بنسبة 100% على مستوى الإطار ولكنه أسرع بكثير)
         cmd = [
             'ffmpeg', '-y',
             '-ss', str(start_sec),
             '-i', input_media,
             '-to', str(duration),
             '-c', 'copy',
+            '-movflags', '+faststart',
             output_path
         ]
 
@@ -49,13 +70,18 @@ def cut_media_segment(input_media, start_time_str, end_time_str, output_path, pa
         result = subprocess.run(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8'
         )
-        if result.returncode == 0:
+        if result.returncode == 0 and is_media_valid(output_path):
             return True
         else:
             print(f"[!] FFmpeg error: {result.stderr}")
+            # حذف الملف التالف فوراً إذا فشل القص حتى لا يسبب مشاكل لاحقاً
+            if os.path.exists(output_path):
+                os.remove(output_path)
             return False
     except Exception as e:
         print(f"[!] Error executing FFmpeg: {str(e)}")
+        if os.path.exists(output_path):
+            os.remove(output_path)
         return False
 
 # =====================================================================
@@ -173,9 +199,14 @@ def process_markdown_clips(input_folder, md_file_path, output_folder, padding_st
         output_clip_name = clip['name']
         output_clip_path = os.path.join(output_folder, output_clip_name)
 
-        if os.path.exists(output_clip_path) and os.path.getsize(output_clip_path) > 0:
-            print(f"[!] Skip: File '{output_clip_name}' already exists and is not empty. Skipping...")
-            continue
+        # التحقق الفعلي من سلامة الملف وليس فقط وجوده وحجمه
+        if os.path.exists(output_clip_path):
+            if is_media_valid(output_clip_path):
+                print(f"[!] Skip: File '{output_clip_name}' already exists and is valid. Skipping...")
+                continue
+            else:
+                print(f"[!] Warning: Existing file '{output_clip_name}' is corrupted. Deleting and re-creating...")
+                os.remove(output_clip_path)
 
         print(f"[*] Cutting Clip {idx} ({output_clip_name}) from {os.path.basename(media_file)}: [{start_time} --> {end_time}] -> Saving to {output_clip_path}")
         
@@ -198,9 +229,9 @@ if __name__ == "__main__":
     process_markdown_clips(
         input_folder=input_directory, 
         md_file_path=markdown_file, 
-        output_directory=output_directory,
+        output_folder=output_directory,
         padding_start=my_padding_start,
         padding_end=my_padding_end,
         pattern_type="arabic_report",
-        reencode=True  # اجعلها False إذا أردت القص السريع بدون إعادة ترميز
+        reencode=True
     )

@@ -370,7 +370,7 @@ def filter_youtube_proxies(
     headers: dict[str, str] | None = None,
     deno_path: str | None = None,
     node_path: str | None = None,
-    max_age_hours: float = 1.0,
+    max_age_hours: float = 2.0,
     force: bool = False,
 ) -> list[tuple[str, float]]:
   """Run connectivity check, parallel yt-dlp -f 160 download benchmark, sorting, and export."""

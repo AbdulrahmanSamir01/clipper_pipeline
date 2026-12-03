@@ -165,20 +165,21 @@ def analyze_audio_window(audio_path, global_mean_db, start_sec=None, end_sec=Non
 
 
 def parse_srt_time_to_sec(timestamp_str):
-    """Convert HH:MM:SS,mmm SRT timestamp to seconds; raise ValueError on invalid format."""
+    """Convert HH:MM:SS[,mmm] timestamp to seconds; raise ValueError on invalid format."""
     if not isinstance(timestamp_str, str) or not timestamp_str.strip():
-        raise ValueError("Empty SRT timestamp")
+        raise ValueError("Empty timestamp")
 
     cleaned = timestamp_str.strip().replace(".", ",")
     parts = cleaned.split(":")
     if len(parts) != 3:
-        raise ValueError(f"Expected HH:MM:SS,mmm format, got '{timestamp_str}'")
+        raise ValueError(f"Expected HH:MM:SS[,mmm] format, got '{timestamp_str}'")
 
     hours_str, minutes_str, sec_millis_str = parts
-    if "," not in sec_millis_str:
-        raise ValueError(f"Missing millisecond separator in '{timestamp_str}'")
+    if "," in sec_millis_str:
+        seconds_str, millis_str = sec_millis_str.split(",", 1)
+    else:
+        seconds_str, millis_str = sec_millis_str, "0"
 
-    seconds_str, millis_str = sec_millis_str.split(",", 1)
     hours = int(hours_str)
     minutes = int(minutes_str)
     seconds = int(seconds_str)
@@ -210,13 +211,13 @@ def format_sec_to_srt_time(total_seconds):
 
 
 def extract_srt_entries(srt_text):
-    """Parse SRT blocks into (start_sec, end_sec, text) tuples while skipping malformed blocks."""
+    """Parse SRT/TXT timestamp blocks into (start_sec, end_sec, text) tuples."""
     if not srt_text or not srt_text.strip():
         log_warn("Subtitle content is empty; no entries extracted.")
         return []
 
     pattern = re.compile(
-        r"(?:\d+\s*\n)?(\d{2}:\d{2}:\d{2}[,\.]\d{1,3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,\.]\d{1,3})\s*\n(.*?)(?=\n\s*\n|\Z)",
+        r"(?:\d+\s*\n)?(\d{1,2}:\d{2}:\d{2}(?:[,\.]\d{1,3})?)\s*-->\s*(\d{1,2}:\d{2}:\d{2}(?:[,\.]\d{1,3})?)\s*\n(.*?)(?=\n\s*\n|\Z)",
         re.DOTALL,
     )
     entries = []
@@ -239,6 +240,22 @@ def extract_srt_entries(srt_text):
         log_warn(f"Skipped {skipped_count} malformed subtitle block(s).")
     log_info(f"Extracted {len(entries)} valid subtitle entry/entries.")
     return entries
+
+
+def deduplicate_rolling_lines(lines):
+    """Remove punctuation-only lines and rolling duplicate prefixes."""
+    cleaned = []
+    for line in lines:
+        text = line.strip()
+        if not text or re.fullmatch(r"[\W_]+", text):
+            continue
+        if cleaned and text in cleaned[-1]:
+            continue
+        if cleaned and text.startswith(cleaned[-1]):
+            cleaned[-1] = text
+            continue
+        cleaned.append(text)
+    return cleaned
 
 
 def build_inline_chunk_srt(entries, total_duration, audio_path, global_mean_db, chunk_duration):
@@ -264,9 +281,9 @@ def build_inline_chunk_srt(entries, total_duration, audio_path, global_mean_db, 
             error_chunks += 1
             log_warn(f"Chunk {chunk_number} encountered an audio analysis error; fallback metrics applied.")
 
-        matching_lines = [
-            text for s_sec, _, text in entries if start_time <= s_sec < end_time and text
-        ]
+        matching_lines = deduplicate_rolling_lines(
+            [text for s_sec, _, text in entries if start_time <= s_sec < end_time and text]
+        )
         spoken_preview = (
             " / ".join(matching_lines) if matching_lines else "[No subtitle lines in this window]"
         )
@@ -291,7 +308,7 @@ def build_inline_chunk_srt(entries, total_duration, audio_path, global_mean_db, 
 
 
 def find_media_and_subtitle(input_folder):
-    """Locate first supported media and subtitle file inside input_folder."""
+    """Locate first supported media file and prioritize .txt over .srt inside input_folder."""
     if not os.path.isdir(input_folder):
         log_error(f"Input folder does not exist or is not a directory: '{input_folder}'")
         return None, None
@@ -303,7 +320,6 @@ def find_media_and_subtitle(input_folder):
         return None, None
 
     media_exts = (".mp4", ".mkv", ".avi", ".mov", ".mp3", ".wav", ".m4a", ".aac")
-    sub_exts = (".srt", ".txt")
 
     media_file = next(
         (
@@ -313,19 +329,23 @@ def find_media_and_subtitle(input_folder):
         ),
         None,
     )
-    sub_file = next(
-        (
-            os.path.join(input_folder, f)
-            for f in files
-            if f.lower().endswith(sub_exts) and os.path.isfile(os.path.join(input_folder, f))
-        ),
-        None,
-    )
+
+    txt_files = [
+        os.path.join(input_folder, f)
+        for f in files
+        if f.lower().endswith(".txt") and os.path.isfile(os.path.join(input_folder, f))
+    ]
+    srt_files = [
+        os.path.join(input_folder, f)
+        for f in files
+        if f.lower().endswith(".srt") and os.path.isfile(os.path.join(input_folder, f))
+    ]
+    sub_file = txt_files[0] if txt_files else (srt_files[0] if srt_files else None)
 
     if not media_file:
         log_error(f"No supported media file found in '{input_folder}'.")
     if not sub_file:
-        log_error(f"No supported subtitle file (.srt/.txt) found in '{input_folder}'.")
+        log_error(f"No supported subtitle file (.txt/.srt) found in '{input_folder}'.")
 
     return media_file, sub_file
 
