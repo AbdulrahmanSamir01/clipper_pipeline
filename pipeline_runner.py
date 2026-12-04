@@ -128,7 +128,23 @@ def should_run_channel(state_json_path: str) -> bool:
     return True
 
 
-def run_pipeline(channel: str):
+def resolve_input_path(relative_path: str, input_base: str, fallback_base: str = None) -> str:
+    """
+    التحقق من وجود الملف في المسار الأساسي، والانتقال لمسار الـ fallback إذا لم يكن موجوداً.
+    """
+    primary_path = f"{input_base}/{relative_path}"
+    if os.path.exists(primary_path):
+        return primary_path
+
+    if fallback_base:
+        fallback_path = f"{fallback_base}/{relative_path}"
+        if os.path.exists(fallback_path):
+            print(f"[!] File not found at '{primary_path}'. Using fallback: '{fallback_path}'")
+            return fallback_path
+
+    return primary_path
+
+def run_pipeline(channel: str, fallback: str = None):
     """
     الدالة الرئيسية لتشغيل البايبلاين بالكامل للقناة المحددة خطوة بخطوة.
     """
@@ -138,9 +154,12 @@ def run_pipeline(channel: str):
     print(f"==============================================\n")
 
     input_base = f"input/{channel}"
+    fallback_base = f"input/{fallback}" if fallback else None
     output_base = f"output/{channel}"
     base_db = f"{input_base}/yt"
     state_json_path = f"{base_db}/last_state.json"
+
+    video_setting_path = resolve_input_path("editor/video_setting.json", input_base, fallback_base)
 
     # =========================================================================
     # الخطوة 1: التحقق السريع من المواعيد وتخطي القناة إذا كان التاريخ مغطى
@@ -182,7 +201,7 @@ def run_pipeline(channel: str):
 
     process_text_files(
         input_dir=f"{output_base}/json",
-        prompt_file_path=f"{input_base}/target_video/prompts/target_video_prompt.md",
+        prompt_file_path=resolve_input_path("target_video/prompts/target_video_prompt.md", input_base, fallback_base),
         output_dir=f"{output_base}/target_video",
     )
     monitor.record_step("Step 3: Scraping & Target Video AI", time.time() - t0)
@@ -197,7 +216,7 @@ def run_pipeline(channel: str):
         output_dir=f"{output_base}/downloader",
         proxy_file="input/media/yt/dl_proxies.txt",
         done_urls_path=f"{input_base}/blocked_urls.txt",
-        config_json_path=f"{input_base}/editor/video_setting.json",
+        config_json_path=video_setting_path,
     )
 
     transcribe_media_folder_groq(
@@ -225,7 +244,7 @@ def run_pipeline(channel: str):
 
     process_text_files(
         input_dir=f"{output_base}/downloader/ffmpeg_analyzer",
-        prompt_file_path=f"{input_base}/analyzer/prompts/analyzer_prompt.md",
+        prompt_file_path=resolve_input_path("analyzer/prompts/analyzer_prompt.md", input_base, fallback_base),
         output_dir=f"{output_base}/analyzer",
     )
 
@@ -261,10 +280,10 @@ def run_pipeline(channel: str):
     # =========================================================================
     t0 = time.time()
     print(f"[*] Starting advanced editing and rendering pipeline...")
-    
+
     process_text_files(
-        input_dir=output_clips_dir,  
-        prompt_file_path=f"{input_base}/editor/prompts/cuttor_prompt.md",  
+        input_dir=output_clips_dir,
+        prompt_file_path=resolve_input_path("editor/prompts/cuttor_prompt.md", input_base, fallback_base),
         output_dir=f"{output_base}/editor/",
         merge_files=True
     )
@@ -284,15 +303,16 @@ def run_pipeline(channel: str):
         chunk_size=2
     )
 
+
     process_text_files(
-        input_dir=f"{output_base}/editor/clips",  
-        prompt_file_path=f"{input_base}/editor/prompts/editor_prompt.md",  
+        input_dir=f"{output_base}/editor/clips",
+        prompt_file_path=resolve_input_path("editor/prompts/editor_prompt.md", input_base, fallback_base),
         output_dir=f"{output_base}/editor/instructor",
     )
 
     MarkdownProcessor.process_folder(
         f"{output_base}/editor/instructor", 
-        f"{input_base}/editor/video_setting.json", 
+        video_setting_path,
         f"{output_base}/editor/dl"
     )
 
@@ -315,7 +335,7 @@ def run_pipeline(channel: str):
         source_parent_dir=f"{output_base}/editor/cutter_clips",
         srt_dir=f"{output_base}/editor/clips/",
         md_dir=f"{output_base}/editor/instructor/",
-        json_config_path=f"{input_base}/editor/video_setting.json",
+        json_config_path=video_setting_path,
         output_dir=f"{output_base}/Final"
     )
     pipeline.process_all_folders()
@@ -329,9 +349,10 @@ def run_pipeline(channel: str):
     
     add_datetime_to_txt_files(f"{output_base}/editor/clips/")
 
+
     process_text_files(
         input_dir=f"{output_base}/editor/clips/",
-        prompt_file_path=f"{input_base}/script_details/prompts/script_details.md",  
+        prompt_file_path=resolve_input_path("script_details/prompts/script_details.md", input_base, fallback_base),
         output_dir=f"{output_base}/Final/",
         merge_files=True
     )

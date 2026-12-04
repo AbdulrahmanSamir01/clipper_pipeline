@@ -21,20 +21,29 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: 'pip.txt'
 
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+      - name: Cache Python Virtual Environment
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: venv-${{ runner.os }}-py3.12-${{ hashFiles('pip.txt') }}
 
       - name: Install Dependencies from pip.txt
+        if: steps.cache-venv.outputs.cache-hit != 'true'
         run: |
+          python -m venv .venv
+          source .venv/bin/activate
           python -m pip install --upgrade pip
           if [ -f pip.txt ]; then
             pip install -r pip.txt
           fi
+
+      - name: Cache & Install FFmpeg
+        uses: awalsh128/cache-apt-pkgs-action@v1
+        with:
+          packages: ffmpeg
+          version: 1.0
 
       - name: Run main.py
         env:
@@ -53,7 +62,9 @@ jobs:
           YT_TOKEN_AR_ABDO_ECONOMY: ${{ secrets.YT_TOKEN_AR_ABDO_ECONOMY }}
           YT_TOKEN_AR_AL_QESA: ${{ secrets.YT_TOKEN_AR_AL_QESA }}
           YT_TOKEN_AR_ASAMIRTECH: ${{ secrets.YT_TOKEN_AR_ASAMIRTECH }}
-        run: python main.py
+        run: |
+          source .venv/bin/activate
+          python main.py
 
       - name: Commit and Push Input Changes
         run: |
