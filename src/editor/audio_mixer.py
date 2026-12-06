@@ -7,10 +7,11 @@ from pathlib import Path
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 
 
+
 def extract_audio_tags(md_file_path):
   """Reads a Markdown file and extracts the text inside [audio] ... [/audio] tags,
 
-  handling spaces, newlines, and case-insensitivity.
+  handling spaces, newlines, parenthetical notes, and case-insensitivity.
   """
   try:
     with open(md_file_path, "r", encoding="utf-8") as f:
@@ -20,7 +21,9 @@ def extract_audio_tags(md_file_path):
       )
       if match:
         tag_value = match.group(1).strip()
-        if tag_value:
+        # إزالة أي وصف بين أقواس مثل (مؤثر ودرامي) أو شرطة في البداية
+        tag_value = re.sub(r"\s*\(.*?\)", "", tag_value).lstrip("- ").strip()
+        if tag_value and tag_value.lower() not in ("none", "null"):
           return tag_value
   except Exception as e:
     print(f"[-] [ERROR] Failed to read file {md_file_path}: {e}")

@@ -255,19 +255,20 @@ def _read_prompt_and_files(input_dir: str, prompt_file_path: str) -> tuple[str, 
     return prompt_template, txt_files
 
 
-def _write_and_cleanup(output_file: Path, content: str, checkpoint_path: Path) -> None:
-    """Write final Markdown output and remove its checkpoint file after completion."""
+def _write_and_cleanup(output_file: Path, content: str, checkpoint_paths: list[Path]) -> None:
+    """Write final Markdown output and remove its checkpoint file(s) after completion."""
     # Ensure parent directory exists and write UTF-8 result cleanly.
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(content, encoding="utf-8")
     print(f"[+] Saved result to: {output_file}")
 
-    # Remove checkpoint once final output is written cleanly.
-    if checkpoint_path.exists():
-        try:
-            checkpoint_path.unlink()
-        except OSError as exc:
-            print(f"[!] Warning: Could not remove checkpoint '{checkpoint_path}': {exc}")
+    # Remove checkpoints only once final output is safely written to disk.
+    for ckpt in checkpoint_paths:
+        if ckpt.exists():
+            try:
+                ckpt.unlink()
+            except OSError as exc:
+                print(f"[!] Warning: Could not remove checkpoint '{ckpt}': {exc}")
 
 
 def _run_job_for_text(
@@ -299,7 +300,49 @@ def _run_job_for_text(
         retry_delay=retry_delay,
     )
     if responses:
-        _write_and_cleanup(output_file, "\n\n---\n\n".join(responses), checkpoint_path)
+        _write_and_cleanup(output_file, "\n\n---\n\n".join(responses), [checkpoint_path])
+
+
+def _run_separate_requests_and_merge(
+    txt_files: list[Path],
+    output_file: Path,
+    ckpt_dir: Path,
+    prompt_template: str,
+    models: list[str],
+    api_keys: list[str],
+    max_chunk_chars: int,
+    max_rounds: int,
+    retry_delay: int,
+) -> None:
+    """Send each file in an isolated request and combine all responses into one output file."""
+    if output_file.exists() and output_file.stat().st_size > 0:
+        print(f"[!] Output '{output_file.name}' already exists. Skipping.")
+        return
+
+    merged_responses: list[str] = []
+    used_checkpoints: list[Path] = []
+
+    for idx, file_path in enumerate(txt_files, start=1):
+        print(f"[*] [{idx}/{len(txt_files)}] Analyzing '{file_path.name}' independently...")
+        labeled_text = f"### File: {file_path.name}\n{file_path.read_text(encoding='utf-8')}"
+        ckpt_path = ckpt_dir / f"{_sanitize_key_id(output_file.stem)}_{_sanitize_key_id(file_path.stem)}.ckpt.json"
+        used_checkpoints.append(ckpt_path)
+
+        chunks = split_text_into_chunks(labeled_text, max_chars=max_chunk_chars)
+        responses = _process_chunks_resumable(
+            chunks=chunks,
+            prompt_template=prompt_template,
+            models=models,
+            api_keys=api_keys,
+            checkpoint_path=ckpt_path,
+            max_rounds=max_rounds,
+            retry_delay=retry_delay,
+        )
+        if responses:
+            merged_responses.append("\n\n---\n\n".join(responses))
+
+    if merged_responses:
+        _write_and_cleanup(output_file, "\n\n---\n\n".join(merged_responses), used_checkpoints)
 
 
 def process_text_files(
@@ -311,6 +354,7 @@ def process_text_files(
     api_keys: list[str] | str | None = None,
     api_key: str | list[str] | None = None,
     merge_files: bool = False,
+    separate_requests: bool = False,
     merged_output_name: str = "combined_output.md",
     output_file_name: str | None = None,
     max_chunk_chars: int = 50000,
@@ -333,6 +377,23 @@ def process_text_files(
     if merge_files:
         safe_merged_name = _sanitize_key_id(merged_output_name) or "combined_output.md"
         output_file = out_dir / safe_merged_name
+
+        # Opt-in mode: process each file in its own request, then save into one merged file.
+        if separate_requests:
+            _run_separate_requests_and_merge(
+                txt_files=txt_files,
+                output_file=output_file,
+                ckpt_dir=ckpt_dir,
+                prompt_template=prompt_template,
+                models=resolved_models,
+                api_keys=resolved_keys,
+                max_chunk_chars=max_chunk_chars,
+                max_rounds=max_rounds,
+                retry_delay=retry_delay,
+            )
+            return
+
+        # Default legacy behavior: concatenate all input files before chunking.
         ckpt_path = ckpt_dir / f"{_sanitize_key_id(safe_merged_name)}.ckpt.json"
         combined_text = "\n\n---\n\n".join(
             f"### File: {p.name}\n{p.read_text(encoding='utf-8')}" for p in txt_files

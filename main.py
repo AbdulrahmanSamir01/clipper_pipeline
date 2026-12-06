@@ -7,7 +7,11 @@ def main():
         "ar/asamirtech",
         "ar/abdo_ai",
         "ar/abdo_economy",
-        "ar/abdo_kora"
+        "ar/abdo_kora",
+        "ar/orca",
+        "ar/almowaten_news",
+
+        "en/mrbeast"
     ]
 
     # المسار الاحتياطي للبرومبتات في حال عدم وجودها في مجلد القناة
