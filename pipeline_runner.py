@@ -171,66 +171,66 @@ def run_pipeline(channel: str, fallback: str = None):
     # =========================================================================
     # الخطوة 2: إعداد الشبكة، البروكسيات، والكوكيز لتجنب الحظر
     # =========================================================================
-    # t0 = time.time()
-    # print(f"[*] Initializing network, cookies, and proxies...")
-    # update_cookies_sync()
-    # scrape_free_proxies()
+    t0 = time.time()
+    print(f"[*] Initializing network, cookies, and proxies...")
+    update_cookies_sync()
+    scrape_free_proxies()
 
-    # filter_youtube_proxies(
-    #     input_file="input/media/yt/proxies.txt",
-    #     output_file="input/media/yt/dl_proxies.txt", 
-    #     top_n=50,
-    #     cookies_file="input/media/yt/cookies/cookies.txt",
-    # )
+    filter_youtube_proxies(
+        input_file="input/media/yt/proxies.txt",
+        output_file="input/media/yt/dl_proxies.txt", 
+        top_n=50,
+        cookies_file="input/media/yt/cookies/cookies.txt",
+    )
 
-    # monitor.record_step("Step 2: Network & Proxies Setup", time.time() - t0)
+    monitor.record_step("Step 2: Network & Proxies Setup", time.time() - t0)
 
-    # # =========================================================================
-    # # الخطوة 3: كشط وحلب البيانات والفيديوهات من قناة يوتيوب المستهدفة
-    # # =========================================================================
-    # t0 = time.time()
-    # print(f"[*] Scraping channel data from YouTube...")
-    # scraper = YouTubeChannelScraper(
-    #     json_channels_path=f"{input_base}/channels.json",
-    #     blocked_urls_path=f"{input_base}/blocked_urls.txt",
-    #     output_txt_path=f"{output_base}/json/channels_results.txt",
-    #     cookies_dir="input/media/yt/cookies",
-    #     proxy_file="input/media/yt/dl_proxies.txt"
-    # )
-    # scraper.fetch_and_save(limit_per_channel=10)
+    # =========================================================================
+    # الخطوة 3: كشط وحلب البيانات والفيديوهات من قناة يوتيوب المستهدفة
+    # =========================================================================
+    t0 = time.time()
+    print(f"[*] Scraping channel data from YouTube...")
+    scraper = YouTubeChannelScraper(
+        json_channels_path=f"{input_base}/channels.json",
+        blocked_urls_path=f"{input_base}/blocked_urls.txt",
+        output_txt_path=f"{output_base}/json/channels_results.txt",
+        cookies_dir="input/media/yt/cookies",
+        proxy_file="input/media/yt/dl_proxies.txt"
+    )
+    scraper.fetch_and_save(limit_per_channel=10)
 
-    # process_text_files(
-    #     input_dir=f"{output_base}/json",
-    #     prompt_file_path=resolve_input_path("target_video/prompts/target_video_prompt.md", input_base, fallback_base),
-    #     output_dir=f"{output_base}/target_video",
-    # )
-    # monitor.record_step("Step 3: Scraping & Target Video AI", time.time() - t0)
+    process_text_files(
+        input_dir=f"{output_base}/json",
+        prompt_file_path=resolve_input_path("target_video/prompts/target_video_prompt.md", input_base, fallback_base),
+        output_dir=f"{output_base}/target_video",
+    )
+    monitor.record_step("Step 3: Scraping & Target Video AI", time.time() - t0)
 
-    # # =========================================================================
-    # # الخطوة 4: تنزيل الوسائط + transcribe بديل + تحويل الترجمات إلى TXT
-    # # =========================================================================
-    # t0 = time.time()
-    # run_download(
-    #     md_file_path=f"{output_base}/target_video/channels_results.md",
-    #     download_mode="high_quality",
-    #     output_dir=f"{output_base}/downloader",
-    #     proxy_file="input/media/yt/dl_proxies.txt",
-    #     done_urls_path=f"{input_base}/blocked_urls.txt",
-    #     config_json_path=video_setting_path,
-    # )
+    # =========================================================================
+    # الخطوة 4: تنزيل الوسائط + transcribe بديل + تحويل الترجمات إلى TXT
+    # =========================================================================
+    t0 = time.time()
+    run_download(
+        md_file_path=f"{output_base}/target_video/channels_results.md",
+        download_mode="high_quality",
+        output_dir=f"{output_base}/downloader",
+        proxy_file="input/media/yt/dl_proxies.txt",
+        done_urls_path=f"{input_base}/blocked_urls.txt",
+        config_json_path=video_setting_path,
+    )
 
-    # transcribe_media_folder_groq(
-    #     target_directory=f"{output_base}/downloader",
-    #     output_dir=f"{output_base}/downloader",
-    #     model_name="whisper-large-v3",
-    #     skip_existing=True,
-    #     chunk_size=5,
-    #     generate_txt=False,
-    #     segment_minutes=10  # كل مرحلة 10 دقائق (~4.8 MB)
-    # )
+    transcribe_media_folder_groq(
+        target_directory=f"{output_base}/downloader",
+        output_dir=f"{output_base}/downloader",
+        model_name="whisper-large-v3",
+        skip_existing=True,
+        chunk_size=5,
+        generate_txt=False,
+        segment_minutes=10  # كل مرحلة 10 دقائق (~4.8 MB)
+    )
 
-    # run_conversion(src_dir=f"{output_base}/downloader")
-    # monitor.record_step("Step 4: Download & Initial Transcription", time.time() - t0)
+    run_conversion(src_dir=f"{output_base}/downloader")
+    monitor.record_step("Step 4: Download & Initial Transcription", time.time() - t0)
 
     # =========================================================================
     # الخطوة 5: تحليل ملفات الترجمة، استخراج المقاطع الأولية، والقص (Step 2)

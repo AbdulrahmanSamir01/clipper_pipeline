@@ -8,10 +8,10 @@ def main():
         "ar/abdo_ai",
         "ar/abdo_economy",
         "ar/abdo_kora",
-        "ar/orca",
+        # "ar/orca",
         "ar/almowaten_news",
 
-        "en/mrbeast"
+        # "en/mrbeast"
     ]
 
     # المسار الاحتياطي للبرومبتات في حال عدم وجودها في مجلد القناة

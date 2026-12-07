@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import glob
 import subprocess
@@ -8,6 +9,7 @@ from .subtitles import SubtitleProcessor
 from .text_overlay import TextOverlayProcessor
 from .image_overlay import ImageOverlayProcessor
 
+
 class VideoPipelineAutomation:
     def __init__(self, source_parent_dir, srt_dir, md_dir, json_config_path, output_dir):
         self.source_parent_dir = source_parent_dir
@@ -15,8 +17,11 @@ class VideoPipelineAutomation:
         self.md_dir = md_dir
         self.output_dir = output_dir
 
-        with open(json_config_path, "r", encoding="utf-8") as f:
-            self.config = json.load(f)
+        try:
+            with open(json_config_path, "r", encoding="utf-8") as f:
+                self.config = json.load(f)
+        except Exception as e:
+            raise RuntimeError(f"Failed to load config file '{json_config_path}': {e}")
 
         # Initialize modules with md_dir
         self.effects_processor = VideoEffectsProcessor(self.config, self.md_dir)
@@ -26,6 +31,27 @@ class VideoPipelineAutomation:
         self.image_overlay_processor = ImageOverlayProcessor(self.config, self.md_dir)
 
         os.makedirs(self.output_dir, exist_ok=True)
+
+    @staticmethod
+    def _get_numbered_videos(folder_path):
+        """
+        Fetch only strictly numbered video files starting from 1 (e.g., 1.mp4, 2.mp4, 3.mp4)
+        and ignore unnumbered files, temp files, or 0-indexed files.
+        """
+        valid_videos = []
+        for entry in os.scandir(folder_path):
+            if not entry.is_file():
+                continue
+            name, ext = os.path.splitext(entry.name)
+            if ext.lower() not in (".mp4", ".mov"):
+                continue
+
+            # Accept only filenames that are pure positive integers >= 1 (e.g., '1', '2', '10')
+            if re.fullmatch(r"[1-9]\d*", name):
+                valid_videos.append((int(name), entry.path))
+
+        valid_videos.sort(key=lambda item: item[0])
+        return [path for _, path in valid_videos]
 
     def process_all_folders(self):
         if not os.path.exists(self.source_parent_dir):
@@ -54,7 +80,8 @@ class VideoPipelineAutomation:
             )
             audio_map_str = "[a_final]"
         else:
-            audio_map_str = f"{audio_input_idx}:a"
+            filter_parts.append(f"[{audio_input_idx}:a]asetpts=PTS-STARTPTS[a_final]")
+            audio_map_str = "[a_final]"
 
         filter_complex_str = ";\n".join(filter_parts)
 
@@ -92,12 +119,11 @@ class VideoPipelineAutomation:
             print(f"[i] Skipping folder '{folder_name}' because the output file already exists.")
             return
 
-        video_files = sorted(
-            glob.glob(os.path.join(folder_path, "*.mp4")) +
-            glob.glob(os.path.join(folder_path, "*.mov")),
-            key=lambda x: int("".join(filter(str.isdigit, os.path.basename(x))) or 0),
+        # Fetch only numbered videos starting strictly from 1 (1.mp4, 2.mp4, ...)
+        video_files = self._get_numbered_videos(folder_path)
+        audio_files = sorted(
+            glob.glob(os.path.join(folder_path, "*.mp3")) + glob.glob(os.path.join(folder_path, "*.wav"))
         )
-        audio_files = glob.glob(os.path.join(folder_path, "*.mp3")) + glob.glob(os.path.join(folder_path, "*.wav"))
         srt_path = os.path.join(self.srt_dir, f"{folder_name}.srt")
 
         if not video_files or not audio_files or not os.path.exists(srt_path):
@@ -110,14 +136,16 @@ class VideoPipelineAutomation:
         # 1. Generate subtitles
         subtitles = self.subtitle_processor.create_subtitle_images(srt_path, sub_img_dir, folder_name)
 
-        # 2. Apply video filters and colors (passing folder_name)
+        # 2. Apply video filters and colors
         inputs_cmd, filter_parts = self.effects_processor.apply_video_filters(video_files, folder_name=folder_name)
 
-        # 3. Apply transitions and merge videos (passing folder_name)
+        # 3. Apply transitions and merge videos
         last_video_stream = self.transition_manager.apply_transitions(video_files, filter_parts, folder_name=folder_name)
 
         # 4. Overlay subtitles layer
-        last_video_stream, inputs_cmd = self.subtitle_processor.apply_subtitles_overlay(last_video_stream, subtitles, inputs_cmd, filter_parts)
+        last_video_stream, inputs_cmd = self.subtitle_processor.apply_subtitles_overlay(
+            last_video_stream, subtitles, inputs_cmd, filter_parts
+        )
 
         # 5. Overlay texts layer
         text_img_dir = os.path.join(folder_path, "text_temp_images")
@@ -127,7 +155,7 @@ class VideoPipelineAutomation:
                 last_video_stream, text_overlays, inputs_cmd, filter_parts
             )
 
-        # 6. Overlay images layer (with optional background blur, fade, opacity)
+        # 6. Overlay images layer
         image_overlays = self.image_overlay_processor.parse_image_overlays(folder_name)
         if image_overlays:
             last_video_stream, inputs_cmd = self.image_overlay_processor.apply_image_overlays(
