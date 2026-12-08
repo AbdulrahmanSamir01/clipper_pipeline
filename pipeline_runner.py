@@ -294,7 +294,7 @@ def run_pipeline(channel: str, fallback: str = None):
         md_file_path=f"{output_base}/editor/combined_output.md", 
         output_folder=f"{output_base}/editor/clips", 
         pattern_type="arabic_report",
-        reencode=False
+        reencode=True
     )
 
     transcribe_media_folder_groq(
