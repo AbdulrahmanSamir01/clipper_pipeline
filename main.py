@@ -10,7 +10,8 @@ def main():
         "ar/abdo_kora",
         "ar/orca",
         "ar/almowaten_news",
-
+        "ar/w2s2i",
+        
         "en/mrbeast"
     ]
 
