@@ -61,6 +61,7 @@ jobs:
           YT_CLIENT_SECRET_JSON_AR_AL_QESA: ${{ secrets.YT_CLIENT_SECRET_JSON_AR_AL_QESA }}
           YT_CLIENT_SECRET_JSON_AR_ASAMIRTECH: ${{ secrets.YT_CLIENT_SECRET_JSON_AR_ASAMIRTECH }}
           YT_CLIENT_SECRET_JSON_AR_ORCA: ${{ secrets.YT_CLIENT_SECRET_JSON_AR_ORCA }}
+          YT_CLIENT_SECRET_JSON_AR_W2S2I: ${{ secrets.YT_CLIENT_SECRET_JSON_AR_W2S2I }}
           YT_CLIENT_SECRET_JSON_EN_MRBEAST: ${{ secrets.YT_CLIENT_SECRET_JSON_EN_MRBEAST }}
           YT_TOKEN_AR_ABDO_AI: ${{ secrets.YT_TOKEN_AR_ABDO_AI }}
           YT_TOKEN_AR_ABDO_ECONOMY: ${{ secrets.YT_TOKEN_AR_ABDO_ECONOMY }}
@@ -69,6 +70,7 @@ jobs:
           YT_TOKEN_AR_AL_QESA: ${{ secrets.YT_TOKEN_AR_AL_QESA }}
           YT_TOKEN_AR_ASAMIRTECH: ${{ secrets.YT_TOKEN_AR_ASAMIRTECH }}
           YT_TOKEN_AR_ORCA: ${{ secrets.YT_TOKEN_AR_ORCA }}
+          YT_TOKEN_AR_W2S2I: ${{ secrets.YT_TOKEN_AR_W2S2I }}
           YT_TOKEN_EN_MRBEAST: ${{ secrets.YT_TOKEN_EN_MRBEAST }}
         run: |
           source .venv/bin/activate
