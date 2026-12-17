@@ -12,7 +12,7 @@ def main():
         "ar/almowaten_news",
         "ar/w2s2i",
         
-        "en/mrbeast"
+#        "en/mrbeast"
     ]
 
     # المسار الاحتياطي للبرومبتات في حال عدم وجودها في مجلد القناة
