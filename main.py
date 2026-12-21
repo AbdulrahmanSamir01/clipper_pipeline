@@ -5,11 +5,11 @@ def main():
     # قائمة القنوات المفعلة تلقائياً
     channels = [
         "ar/asamirtech",
-        "ar/abdo_ai",
-        "ar/abdo_economy",
-        "ar/abdo_kora",
-        "ar/orca",
-        "ar/almowaten_news",
+        # "ar/abdo_ai",
+        # "ar/abdo_economy",
+        # "ar/abdo_kora",
+        # "ar/orca",
+        # "ar/almowaten_news",
         "ar/w2s2i",
         
 #        "en/mrbeast"
