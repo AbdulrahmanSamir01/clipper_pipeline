@@ -5,6 +5,8 @@ import glob
 
 
 class YouTubeChannelScraper:
+    VALID_MODES = ("mixed", "latest", "popular")
+
     def __init__(
         self,
         json_channels_path,
@@ -13,8 +15,15 @@ class YouTubeChannelScraper:
         cookies_dir=None,
         proxy_file=None,
         timeout_per_attempt=120,
-        flat_playlist=True,          # 🔑 تفعيل الوضع السريع افتراضياً
+        flat_playlist=True,          # تفعيل الوضع السريع افتراضياً
+        selection_mode="mixed",      # "mixed" | "latest" | "popular"
     ):
+        if selection_mode not in self.VALID_MODES:
+            raise ValueError(
+                f"Invalid selection_mode '{selection_mode}'. "
+                f"Expected one of {self.VALID_MODES}."
+            )
+
         self.json_channels_path = json_channels_path
         self.blocked_urls_path = blocked_urls_path
         self.output_txt_path = output_txt_path
@@ -22,6 +31,7 @@ class YouTubeChannelScraper:
         self.proxy_file = proxy_file
         self.timeout_per_attempt = timeout_per_attempt
         self.flat_playlist = flat_playlist
+        self.selection_mode = selection_mode
 
     # ------------------------------------------------------------------
     # دوال التحميل
@@ -73,7 +83,7 @@ class YouTubeChannelScraper:
         return cookie_files or [None]
 
     # ------------------------------------------------------------------
-    # تنسيق البيانات (مع التعامل مع القيم المفقودة)
+    # تنسيق البيانات والروابط
     # ------------------------------------------------------------------
     @staticmethod
     def _format_date(date_str):
@@ -90,16 +100,30 @@ class YouTubeChannelScraper:
         return f"{h:02d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
     @staticmethod
-    def _normalize_url(url):
+    def _is_channel_videos_target(url):
         if "playlist?list=" in url or "watch?v=" in url:
+            return False
+        return True
+
+    @classmethod
+    def _normalize_url(cls, url, sort_popular=False):
+        if not cls._is_channel_videos_target(url):
             return url
+
+        clean = url.split("?")[0].rstrip("/")
         for tab in ("/videos", "/shorts", "/streams", "/playlists"):
-            if tab in url:
-                return url
-        return url.rstrip("/") + "/videos"
+            if clean.endswith(tab):
+                base_videos = clean if tab == "/videos" else clean[: -len(tab)] + "/videos"
+                break
+        else:
+            base_videos = clean + "/videos"
+
+        if sort_popular:
+            return f"{base_videos}?view=0&sort=p"
+        return base_videos
 
     # ------------------------------------------------------------------
-    # تنفيذ محاولة واحدة (مع --flat-playlist اختياري)
+    # تنفيذ محاولة واحدة
     # ------------------------------------------------------------------
     def _run_attempt(self, url, proxy, cookie, limit):
         fetch_limit = (limit + 5) if limit else 20
@@ -116,7 +140,6 @@ class YouTubeChannelScraper:
             "--playlist-end", str(fetch_limit),
         ]
 
-        # 🔑 إضافة --flat-playlist إذا كان الوضع السريع مفعلاً
         if self.flat_playlist:
             cmd.append("--flat-playlist")
 
@@ -158,10 +181,10 @@ class YouTubeChannelScraper:
         return result.stdout
 
     # ------------------------------------------------------------------
-    # تحليل المخرجات (مرن مع الحقول المفقودة)
+    # تحليل المخرجات وإرجاع سجلات منظمة
     # ------------------------------------------------------------------
-    def _parse_output(self, stdout, limit, blocked_urls):
-        items = []
+    def _parse_entries(self, stdout, blocked_urls):
+        entries = []
         for line in stdout.splitlines():
             line = line.strip()
             if not line:
@@ -181,32 +204,99 @@ class YouTubeChannelScraper:
                 print(f"    [-] Blocked: {video_url}")
                 continue
 
-            # 🔑 استخدام .get() مع قيم افتراضية آمنة
             raw_date = info.get("upload_date") or info.get("release_date") or ""
             upload_date = self._format_date(raw_date)
+            duration_sec = info.get("duration")
+            duration = self._format_duration(duration_sec)
+            raw_views = info.get("view_count")
+            views_num = raw_views if isinstance(raw_views, (int, float)) else -1
 
-            duration = self._format_duration(info.get("duration"))
-            views = info.get("view_count", "N/A")
+            entries.append({
+                "id": video_id,
+                "url": video_url,
+                "title": title,
+                "upload_date": upload_date,
+                "duration": duration,
+                "views": raw_views if raw_views is not None else "N/A",
+                "views_num": views_num,
+            })
+        return entries
 
-            items.append(
-                f"Title: {title}\n"
-                f"Upload Date: {upload_date}\n"
-                f"Duration: {duration}\n"
-                f"Views: {views}\n"
-                f"URL: {video_url}\n"
-                f"{'-' * 50}\n"
-            )
-            print(f"    [+] {title} ({duration})")
+    @staticmethod
+    def _format_entry(entry, source_tag):
+        return (
+            f"Title: {entry['title']}\n"
+            f"Source Mode: {source_tag}\n"
+            f"Upload Date: {entry['upload_date']}\n"
+            f"Duration: {entry['duration']}\n"
+            f"Views: {entry['views']}\n"
+            f"URL: {entry['url']}\n"
+            f"{'-' * 50}\n"
+        )
 
-            if limit and len(items) >= limit:
-                break
+    def _fetch_bucket(
+        self,
+        raw_target,
+        limit,
+        sort_popular,
+        blocked_urls,
+        proxies,
+        cookies,
+        last_proxy_idx,
+        last_cookie_idx,
+        seen_ids,
+        source_tag,
+    ):
+        if limit <= 0:
+            return [], last_proxy_idx, last_cookie_idx
 
-        return items
+        target = self._normalize_url(raw_target, sort_popular=sort_popular)
+        print(f"  [*] Fetching [{source_tag}] (target={limit}): {target}")
+
+        proxy_order = [last_proxy_idx] + [i for i in range(len(proxies)) if i != last_proxy_idx]
+        cookie_order = [last_cookie_idx] + [i for i in range(len(cookies)) if i != last_cookie_idx]
+
+        total_attempts = len(proxies) * len(cookies)
+        attempt = 0
+
+        for p_idx in proxy_order:
+            proxy = proxies[p_idx]
+            for c_idx in cookie_order:
+                attempt += 1
+                cookie = cookies[c_idx]
+
+                stdout = self._run_attempt(target, proxy, cookie, limit)
+                if not stdout:
+                    continue
+
+                entries = self._parse_entries(stdout, blocked_urls)
+                if sort_popular and entries and any(e["views_num"] >= 0 for e in entries):
+                    entries.sort(key=lambda x: x["views_num"], reverse=True)
+
+                picked = []
+                for entry in entries:
+                    if entry["id"] in seen_ids:
+                        continue
+                    seen_ids.add(entry["id"])
+                    picked.append(self._format_entry(entry, source_tag))
+                    print(f"    [+] ({source_tag}) {entry['title']} ({entry['duration']})")
+                    if len(picked) >= limit:
+                        break
+
+                if picked:
+                    return picked, p_idx, c_idx
+
+        print(f"    [-] Failed [{source_tag}] for: {target}")
+        return [], last_proxy_idx, last_cookie_idx
 
     # ------------------------------------------------------------------
     # الدالة الرئيسية
     # ------------------------------------------------------------------
-    def fetch_and_save(self, limit_per_channel=10, force=False):
+    def fetch_and_save(self, limit_per_channel=10, force=False, selection_mode=None):
+        mode = selection_mode or self.selection_mode
+        if mode not in self.VALID_MODES:
+            raise ValueError(f"Invalid selection_mode '{mode}'.")
+
         if (
             not force
             and os.path.exists(self.output_txt_path)
@@ -225,13 +315,10 @@ class YouTubeChannelScraper:
             print("[!] No channels to process.")
             return
 
-        mode_label = "FLAT (سريع)" if self.flat_playlist else "FULL (كامل)"
         print(
-            f"[*] Mode: {mode_label} | "
-            f"Targets: {len(channels)} | "
-            f"Proxies: {len(proxies)} | "
-            f"Cookie sets: {len(cookies)} | "
-            f"Timeout: {self.timeout_per_attempt}s"
+            f"[*] Mode: {'FLAT' if self.flat_playlist else 'FULL'} | "
+            f"Selection: {mode} | "
+            f"Targets: {len(channels)}"
         )
 
         all_items = []
@@ -239,53 +326,49 @@ class YouTubeChannelScraper:
         last_working_cookie = 0
 
         for raw_target in channels:
-            target = self._normalize_url(raw_target)
-            print(f"\n[*] Processing: {target}")
+            seen_ids = set()
+            channel_items = []
 
-            proxy_order = [last_working_proxy] + [
-                i for i in range(len(proxies)) if i != last_working_proxy
-            ]
-            cookie_order = [last_working_cookie] + [
-                i for i in range(len(cookies)) if i != last_working_cookie
-            ]
+            if not self._is_channel_videos_target(raw_target):
+                # روابط القوائم أو الفيديوهات الفردية تُسحب كما هي
+                items, last_working_proxy, last_working_cookie = self._fetch_bucket(
+                    raw_target, limit_per_channel, False, blocked_urls,
+                    proxies, cookies, last_working_proxy, last_working_cookie,
+                    seen_ids, "direct",
+                )
+                channel_items.extend(items)
+            elif mode == "latest":
+                items, last_working_proxy, last_working_cookie = self._fetch_bucket(
+                    raw_target, limit_per_channel, False, blocked_urls,
+                    proxies, cookies, last_working_proxy, last_working_cookie,
+                    seen_ids, "latest",
+                )
+                channel_items.extend(items)
+            elif mode == "popular":
+                items, last_working_proxy, last_working_cookie = self._fetch_bucket(
+                    raw_target, limit_per_channel, True, blocked_urls,
+                    proxies, cookies, last_working_proxy, last_working_cookie,
+                    seen_ids, "popular",
+                )
+                channel_items.extend(items)
+            else:  # "mixed" (الافتراضي: نصف أحدث + نصف الأكثر مشاهدة)
+                popular_count = limit_per_channel // 2
+                latest_count = limit_per_channel - popular_count
 
-            total_attempts = len(proxies) * len(cookies)
-            attempt = 0
-            success = False
+                latest_items, last_working_proxy, last_working_cookie = self._fetch_bucket(
+                    raw_target, latest_count, False, blocked_urls,
+                    proxies, cookies, last_working_proxy, last_working_cookie,
+                    seen_ids, "latest",
+                )
+                popular_items, last_working_proxy, last_working_cookie = self._fetch_bucket(
+                    raw_target, popular_count, True, blocked_urls,
+                    proxies, cookies, last_working_proxy, last_working_cookie,
+                    seen_ids, "popular",
+                )
+                channel_items.extend(latest_items)
+                channel_items.extend(popular_items)
 
-            for p_idx in proxy_order:
-                if success:
-                    break
-                proxy = proxies[p_idx]
-                for c_idx in cookie_order:
-                    if success:
-                        break
-                    attempt += 1
-                    cookie = cookies[c_idx]
-
-                    print(
-                        f"  --- Attempt {attempt}/{total_attempts} | "
-                        f"proxy={'direct' if not proxy else proxy} | "
-                        f"cookie={os.path.basename(cookie) if cookie else 'none'}"
-                    )
-
-                    stdout = self._run_attempt(target, proxy, cookie, limit_per_channel)
-                    if not stdout:
-                        continue
-
-                    items = self._parse_output(stdout, limit_per_channel, blocked_urls)
-                    if not items:
-                        print("    [-] 0 valid items from this attempt")
-                        continue
-
-                    all_items.extend(items)
-                    last_working_proxy = p_idx
-                    last_working_cookie = c_idx
-                    success = True
-                    print(f"    [+] Collected {len(items)} items")
-
-            if not success:
-                print(f"  [-] All attempts failed for: {target}")
+            all_items.extend(channel_items)
 
         if not all_items:
             print("\n[-] No data collected. Output file NOT created.")
