@@ -1,29 +1,27 @@
-هل يمكنك مساعدتي في اختيار حلقة بودكاست أو لقاء طويل واحد فقط من القائمة المرفقة لتحويلها إلى فيديوهات شورتس (Shorts) بأسلوب الـ Clipping، مع الالتزام الصارم بالمعايير التالية:
+Select exactly ONE long-form podcast/interview episode from the provided list for Shorts clipping.
 
-1. **تحديد النيش (شرط إجباري وغير قابل للتفاوض):**
-   - يجب أن يكون موضوع الحلقة الأساسي **دينياً إسلامياً خالصاً فقط** (مثل: التفسير، السيرة النبوية، الرقائق والوعظ، الفقه، العقيدة، تدبر القرآن، القصص الديني، أو الرد على الشبهات الدينية).
-   - **استبعاد تام وفوري:** يُمنع منعاً باتاً اختيار أي حلقة تدور حول (علم النفس، تطوير الذات العام، ريادة الأعمال، الوظائف، المال، السياسة، العلاقات الاجتماعية، أو الرياضة)، حتى لو كانت مشاهداتها مليونية أو ضيفها مشهوراً جداً.
+Hard filter (mandatory):
+- Pure Islamic religious content only (tafseer, seerah, raqa'iq/wa'z, fiqh, aqeedah, stories).
+- Strictly exclude psychology, general self-help, business, careers, money, politics, relationships, or sports.
 
-2. **معايير اختيار الحلقة الأفضل داخل النيش الديني:**
-   - اختر الحلقة الدينية التي حققت **أعلى تفاعل ومشاهدات مقارنة بوقت نشرها** (أكبر عدد مشاهدات في أقل فترة زمنية).
-   - يُفضّل أن يكون المتحدث شيخاً أو داعية أو عالماً معروفاً ومحبوباً، أو أن تتناول الحلقة موضوعاً دينياً مؤثراً وقابلاً للاقتطاع إلى مقاطع قصيرة قوية وجاذبة للجمهور.
-   - **ملحوظة زمنية:** إذا لم يكن وقت النشر مذكوراً بجانب الفيديوهات، فاعلم أن القائمة مرتبة من **الأحدث (في الأعلى) إلى الأقدم (في الأسفل)**، واستخدم هذا الترتيب لتقدير سرعة انتشار الفيديو مقارنة بموقعه في القائمة.
+Ranking criteria (inside the religious niche):
+1. Velocity: highest views-to-age ratio if dates exist; otherwise prefer recent items over old ones without letting long-tail classics override fresh momentum.
+2. Audience fit & clippability: prioritize raqa'iq, practical worship/ftour remedies, real-life mirrors, short stories, and decisive moral boundaries over generic long lectures.
+3. Speaker: prefer known, trusted scholars/preachers.
 
-أريد النتيجة النهائية حصرياً بالصيغة التالية دون أي زيادة أو تعقيد إضافي في الشكل:
-
+Output format (strictly no extra text outside these tags):
 [think]
-هنا تراجع الفيديوهات المتاحة، وتستبعد أولاً أي فيديو غير ديني صريح، ثم تقارن بين الفيديوهات الدينية المتبقية من حيث سرعة المشاهدات وقوة المتحدث، وتحدد الأنسب للـ Clipping.
+Filter out non-religious items, compare remaining episodes by velocity, audience fit, and clippability, then pick one.
 [think/]
 
 [target_url]
-رابط_الحلقة_هنا
+URL_HERE
 [target_url/]
 
 [why]
-هنا توضح لماذا هذه الحلقة دينية خالصة، ولماذا تفوقت في التفاعل وسرعة المشاهدات على باقي الخيارات الدينية المتاحة.
+State why it is purely religious, its velocity edge, and which audience hooks it serves.
 [why/]
 
-شروط صارمة:
-- اختر حلقة دينية واحدة فقط.
-- إذا لم تجد أي حلقة دينية في القائمة المرفقة، لا تختر حلقة من نيش آخر أبداً، واكتب داخل [target_url] كلمة: NONE.
-- ضع الرابط بدقة بين التاجات المحددة تماماً كما طُلب منك ليتوافق مع أتمتة ملفات الـ Markdown.
+Rules:
+- Pick one religious episode only; if none exists, put NONE in [target_url].
+- Keep exact tag names for Markdown automation.
