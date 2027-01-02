@@ -2,9 +2,7 @@ name: Run Main Automation
 
 on:
   workflow_dispatch:
-  schedule:
-    # الساعة 9:00 صباحاً بتوقيت مصر (UTC+2) = 07:00 UTC
-    - cron: "0 7 * * *"
+
 
 permissions:
   contents: write
